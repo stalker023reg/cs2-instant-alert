@@ -7,6 +7,7 @@ to generate structured, hallucination-free summaries in Russian.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -133,16 +134,19 @@ class GeminiAnalysisService:
             for model_name in models_to_try:
                 for attempt in range(2):
                     try:
-                        response = await self._client.aio.models.generate_content(
-                            model=model_name,
-                            contents=prompt,
+                        response = await asyncio.wait_for(
+                            self._client.aio.models.generate_content(
+                                model=model_name,
+                                contents=prompt,
+                            ),
+                            timeout=25.0,
                         )
                         if response and response.text:
                             used_model = model_name
                             break
                     except Exception as model_err:
                         last_err = model_err
-                        err_str = str(model_err)
+                        err_str = str(model_err) or type(model_err).__name__
                         await logger.awarning(
                             "gemini_model_attempt_failed",
                             model=model_name,
@@ -150,7 +154,6 @@ class GeminiAnalysisService:
                             error=err_str,
                         )
                         if "503" in err_str or "429" in err_str:
-                            import asyncio
                             await asyncio.sleep(1.0)
                             continue
                         break
