@@ -263,6 +263,7 @@ CORE RULES:
      * Engine configs & netcode (e.g. in gameinfo.gi — explain: server spam protection, parallel interpolation).
      * Graphics & physics (e.g. Parallax Occlusion Mapping, frost/weapon heat mechanics).
      * Missing icons or textures.
+     * MANDATORY: Do NOT omit any category listed in the <code>pak01_dir.txt</code> summary — if localization files (e.g. <code>csgo_russian.txt</code>), animations, sounds, or models were updated, always include a bullet for them even if raw text lines are absent.
      * FACTUAL ACCURACY & TIMELINE: Describe only what genuinely changed in the files. NEVER invent future tournament dates or guess unannounced events if the date has passed.
 
 5. WORKSHOP & SCRIPTING:
@@ -371,6 +372,7 @@ INPUT DATA:
      * Конфиги режимов и правила (например, сокращение времени разминки с 90 до 60 секунд, условия старта раунда).
      * Поведение и тактика ботов (в scripts/ai/ — тактика в Retakes, обезвреживание C4).
      * Сетевые настройки и движок (gameinfo.gi, convars).
+     * ОБЯЗАТЕЛЬНО: Не пропускай ни один пункт из сводки <code>pak01_dir.txt</code> — если в архиве обновились файлы локализации (например, <code>csgo_russian.txt</code>), анимации, звуки или модели, обязательно вынеси это отдельным буллитом (даже если текстовый дифф строк не приложен).
      * ФАКТИЧЕСКАЯ ТОЧНОСТЬ И ХРОНОЛОГИЯ: Описывай только то, что реально изменилось в файлах. НИКОГДА не додумывай от себя фразы вроде «предстоящий турнир» или «разработчики готовятся к будущему событию», если событие уже завершено или дата прошла.
 
 5. СКРИПТЫ И API ДЛЯ КАРТОДЕЛОВ («Мастерская и скрипты»):
