@@ -302,7 +302,7 @@ class PatchNotesService:
         """Stage 3: Run Gemini AI analysis on real diff + patch notes and edit delivered Telegram messages."""
         raw_patch_notes = news_item.contents if news_item else None
         patch_url = news_item.url if news_item else None
-        steam_patch_url = patch_url or "https://store.steampowered.com/news/app/730"
+        datamine_url = datamine_commit.commit_url if datamine_commit else None
 
         git_diff = datamine_commit.filtered_diff if datamine_commit else None
         patch_version = datamine_commit.patch_version if datamine_commit else None
@@ -407,11 +407,10 @@ class PatchNotesService:
                     update = await update_repo.get_by_id(event.update_id)
                     if update:
                         update.version = patch_version
-                steam_patch_url = patch_url or "https://store.steampowered.com/news/app/730"
                 await update_repo.update_patch_notes(
                     event.update_id,
                     raw_patch_notes or "",
-                    steam_patch_url,
+                    patch_url or datamine_url,
                 )
                 await session.commit()
         except Exception as db_err:
@@ -422,7 +421,8 @@ class PatchNotesService:
             event=event,
             patch_notes_html=formatted_html_ru,
             patch_notes_html_en=formatted_html_en,
-            patch_url=steam_patch_url,
+            patch_url=patch_url,
+            datamine_url=datamine_url,
             patch_version=patch_version,
             ai_analyzed=ai_analyzed,
             is_timeout=False,
@@ -596,6 +596,7 @@ class PatchNotesService:
         event: UpdateDetectedEvent,
         patch_notes_html: str | None,
         patch_url: str | None = None,
+        datamine_url: str | None = None,
         patch_version: str | None = None,
         is_timeout: bool = False,
         ai_analyzed: bool = False,
@@ -632,6 +633,7 @@ class PatchNotesService:
                         event=event,
                         patch_notes_html=user_patch_notes,
                         patch_url=patch_url,
+                        datamine_url=datamine_url,
                         ai_analyzed=ai_analyzed,
                         depot_diff_html=depot_diff_html,
                         patch_version=patch_version,

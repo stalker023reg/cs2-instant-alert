@@ -335,6 +335,47 @@ class TestFormatterAIAlert:
         assert "Бесшумный хотфикс" in message
         assert "📦 <b>Изменённые компоненты</b>" not in message
 
+    def test_formatter_footer_links_datamine_only_and_both(self) -> None:
+        raw_data = AppUpdateData(app_id=730, source=SteamSource.PICS, checked_at=datetime.now(UTC))
+        event = UpdateDetectedEvent(
+            update_id=uuid.uuid4(),
+            game_id=uuid.uuid4(),
+            build_id="27045800",
+            previous_build_id="26879581",
+            detected_at=datetime.now(UTC),
+            is_critical=False,
+            raw_data=raw_data,
+        )
+
+        # Case 1: Datamine only -> only GitHub link, no fake Steam News link
+        msg_dm = TelegramFormatter.format_update_alert(
+            event=event,
+            timezone="UTC",
+            language="ru",
+            patch_notes_html="🔎 <b>По анализу файлов игры:</b>",
+            patch_url=None,
+            datamine_url="https://github.com/SteamTracking/GameTracking-CS2/commit/bc3f7a32",
+            ai_analyzed=True,
+        )
+        assert "Датамайн (GitHub)" in msg_dm
+        assert "https://github.com/SteamTracking/GameTracking-CS2/commit/bc3f7a32" in msg_dm
+        assert "Официальный пост в Steam" not in msg_dm
+
+        # Case 2: Official post + Datamine -> both links
+        msg_both = TelegramFormatter.format_update_alert(
+            event=event,
+            timezone="UTC",
+            language="ru",
+            patch_notes_html="🧰 <b>Дополненный патчноут:</b>",
+            patch_url="https://steamcommunity.com/games/730/announcements/detail/123",
+            datamine_url="https://github.com/SteamTracking/GameTracking-CS2/commit/abc",
+            ai_analyzed=True,
+        )
+        assert "Официальный пост в Steam" in msg_both
+        assert "https://steamcommunity.com/games/730/announcements/detail/123" in msg_both
+        assert "Датамайн (GitHub)" in msg_both
+        assert "https://github.com/SteamTracking/GameTracking-CS2/commit/abc" in msg_both
+
     def test_formatter_initial_alert(self) -> None:
         raw_data = AppUpdateData(
             app_id=730,

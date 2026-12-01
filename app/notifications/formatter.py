@@ -21,6 +21,7 @@ class TelegramFormatter:
         language: str = "ru",
         patch_notes_html: str | None = None,
         patch_url: str | None = None,
+        datamine_url: str | None = None,
         ai_analyzed: bool = False,
         depot_diff_html: str | None = None,
         patch_version: str | None = None,
@@ -80,15 +81,23 @@ class TelegramFormatter:
                 lines.append("")
                 lines.append(patch_notes_html)
 
+            # Backward compatibility: if a GitHub URL was passed in patch_url without datamine_url
+            if patch_url and "github.com" in patch_url:
+                if not datamine_url:
+                    datamine_url = patch_url
+                patch_url = None
+
+            footer_links: list[str] = []
             if patch_url:
-                lines.append("")
-                steam_link = (
-                    "https://store.steampowered.com/news/app/730"
-                    if "github.com" in patch_url
-                    else patch_url
-                )
                 link_text = "Official Steam Announcement" if is_en else "Официальный пост в Steam"
-                lines.append(f'🌐 <a href="{steam_link}">{link_text}</a>')
+                footer_links.append(f'🌐 <a href="{patch_url}">{link_text}</a>')
+            if datamine_url:
+                dm_text = "Datamine (GitHub)" if is_en else "Датамайн (GitHub)"
+                footer_links.append(f'🔎 <a href="{datamine_url}">{dm_text}</a>')
+
+            if footer_links:
+                lines.append("")
+                lines.append("  •  ".join(footer_links))
         elif is_timeout:
             lines.append("")
             if is_en:
