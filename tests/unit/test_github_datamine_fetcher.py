@@ -55,6 +55,25 @@ class TestGitHubDatamineFetcherBlindSpots:
         assert res2.client_version == "2000943"
         assert res2.server_version == "2000943"
 
+        # Case 3: Hotfix diff where ClientVersion changed and PatchVersion is an unchanged ' ' context line
+        files_context = [
+            {
+                "filename": "game/csgo/steam.inf",
+                "patch": (
+                    "@@ -1,5 +1,5 @@\n"
+                    "-ClientVersion=2000950\n"
+                    "-ServerVersion=2000950\n"
+                    "+ClientVersion=2000951\n"
+                    "+ServerVersion=2000951\n"
+                    " PatchVersion=1.42.0.1\n"
+                ),
+            }
+        ]
+        res3 = fetcher._parse_commit_data("sha3", "url", datetime.now(UTC), files_context)
+        assert res3.patch_version == "1.42.0.1"
+        assert res3.client_version == "2000951"
+        assert res3.server_version == "2000951"
+
     def test_summarize_pak01_patch(self):
         """pak01_dir.txt patch should be summarized into a high-level concise breakdown."""
         fetcher = GitHubDatamineFetcher()

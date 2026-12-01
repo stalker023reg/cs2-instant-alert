@@ -499,20 +499,20 @@ class GitHubDatamineFetcher:
         client_version: str | None = None
         server_version: str | None = None
 
-        # 1. Parse steam.inf
+        # 1. Parse steam.inf (match '+' added lines, ' ' context lines, or bare raw file lines; ignore '-' removed lines)
         for f in files:
             filename = f.get("filename", "")
             if filename.endswith("steam.inf"):
                 patch_content = f.get("patch") or ""
-                patch_ver_match = re.search(r"^\+?PatchVersion=([0-9.]+)", patch_content, re.MULTILINE)
+                patch_ver_match = re.search(r"^[+ ]?PatchVersion=([0-9.]+)", patch_content, re.MULTILINE)
                 if patch_ver_match:
                     patch_version = patch_ver_match.group(1).strip()
 
-                client_ver_match = re.search(r"^\+?ClientVersion=([0-9.]+)", patch_content, re.MULTILINE)
+                client_ver_match = re.search(r"^[+ ]?ClientVersion=([0-9.]+)", patch_content, re.MULTILINE)
                 if client_ver_match:
                     client_version = client_ver_match.group(1).strip()
 
-                server_ver_match = re.search(r"^\+?ServerVersion=([0-9.]+)", patch_content, re.MULTILINE)
+                server_ver_match = re.search(r"^[+ ]?ServerVersion=([0-9.]+)", patch_content, re.MULTILINE)
                 if server_ver_match:
                     server_version = server_ver_match.group(1).strip()
                 break
