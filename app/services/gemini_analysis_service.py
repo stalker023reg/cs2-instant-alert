@@ -239,11 +239,12 @@ CORE RULES:
 1. GAME MODES & TERMINOLOGY:
    - Use standard CS2 community terms: Retakes, Workshop, Premier, Deathmatch, Arms Race, Wingman.
 
-2. CONFIGS & CONVARS (NO TECHNICAL CLUTTER):
-   - FORBIDDEN to overload readers with config file paths (e.g. gamemode_retakecasual.cfg) or raw console variable names (e.g. mp_freezetime, mp_round_restart_delay, mp_death_drop_taser).
-   - Explain the essence and exact numbers in plain English!
-     Example: "In Retakes, reduced round freeze time (from 7 to 5s) and post-round delay (from 5 to 3s)."
-     Example: "Workshop maps can now configure whether players drop the Zeus x27 upon death."
+2. CONCRETE DETAILS & STYLE (NO FILLER, SHARP FACTS):
+   - NEVER dump walls of raw file paths or config boilerplate, BUT ALWAYS include key console variables, map names, or script/function names in <code>...</code> in parentheses when they add clarity!
+   - STRICTLY FORBIDDEN to use vague PR/corporate fluff like "developers improved the logic to enhance stability and prevent issues" or "adjusted underlying mechanisms". Write in crisp, direct gaming facts with exact numbers!
+     Good: "• <b>Netcode:</b> Removed parallel interpolation parameter (<code>cl_interp_parallel</code>)."
+     Good: "• <b>Retakes:</b> Reduced round freeze time from 7s to 5s (<code>mp_freezetime</code>) and post-round delay from 5s to 3s."
+     Good: "• <b>Pick'Em UI:</b> Updated group stage script (<code>predictions_group_stage.js</code>) — added team ID validation and automatic clearing of invalid picks."
 
 3. BULLET FORMATTING:
    - Format each point with a bullet and bold descriptive title:
@@ -343,11 +344,13 @@ INPUT DATA:
 1. ТЕРМИНОЛОГИЯ И РЕЖИМЫ (НЕ ПЕРЕВОДИ НАЗВАНИЯ РЕЖИМОВ):
    - Используй привычные игрокам названия: Retakes (НЕ «ретейки» и НЕ «перехват»), Мастерская или Workshop (НЕ «мастерская карт»), Premier, Deathmatch, Arms Race, Wingman.
 
-2. КОНФИГИ И ПЕРЕМЕННЫЕ (БЕЗ ТЕХНИЧЕСКОГО МУСОРА):
-   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО нагружать читателя названиями файлов конфигураций (например, gamemode_retakecasual.cfg) и сырыми именами консольных переменных (вроде mp_freezetime, mp_round_restart_delay, mp_death_drop_taser).
-   - Описывай суть и точные цифры человеческим языком!
-     Например: «В режиме Retakes сократили время заморозки перед раундом (с 7 до 5 секунд) и задержку между раундами (с 5 до 3 секунд)».
-     Или: «Для карт Мастерской разрешили настраивать выпадение электрошокера Zeus при гибели игрока».
+2. КОНКРЕТИКА И ЖИВОЙ СТИЛЬ (БЕЗ ВОДЫ И КАНЦЕЛЯРИТА):
+   - НЕ вываливай длинные пути к папкам и портянки конфигов, НО ОБЯЗАТЕЛЬНО указывай ключевую консольную переменную, карту или имя скрипта/функции в <code>...</code> в скобках, если это добавляет точности!
+   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЁН канцелярит и пустые обтекаемые фразы вроде «разработчики доработали логику, предотвращая возможные сбои», «внесены корректировки в механизмы», «повышена стабильность». Пиши ёмкими, живыми фактами с цифрами и сутью: что именно, где и как изменилось.
+     Пример (плохо): «Из параметров движка удалена устаревшая переменная, отвечавшая за один из режимов сглаживания соединения.»
+     Пример (хорошо): «• <b>Сетевые настройки:</b> из <code>gameinfo.gi</code> удалили переменную параллельной интерполяции (<code>cl_interp_parallel</code>).»
+     Пример (хорошо): «• <b>Режим Retakes:</b> сократили время заморозки перед раундом с 7 до 5 сек и задержку между раундами с 5 до 3 сек.»
+     Пример (хорошо): «• <b>Интерфейс Pick'Em:</b> в скрипте групповой стадии (<code>predictions_group_stage.js</code>) добавили проверку валидных команд (<code>_GetValidTeamIds</code>) и автосброс ошибочных пиков.»
 
 3. СТРУКТУРИРОВАНИЕ ПУНКТОВ:
    - Каждый пункт оформляй через буллит со смысловым заголовком жирным:
