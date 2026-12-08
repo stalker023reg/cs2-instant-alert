@@ -242,12 +242,15 @@ CORE RULES:
 1. GAME MODES & TERMINOLOGY:
    - Use standard CS2 community terms: Retakes, Workshop, Premier, Deathmatch, Arms Race, Wingman.
 
-2. CONCRETE DETAILS & STYLE (NO FILLER, SHARP FACTS):
-   - NEVER dump walls of raw file paths or config boilerplate, BUT ALWAYS include key console variables, map names, or script/function names in <code>...</code> in parentheses when they add clarity!
-   - STRICTLY FORBIDDEN to use vague PR/corporate fluff like "developers improved the logic to enhance stability and prevent issues" or "adjusted underlying mechanisms". Write in crisp, direct gaming facts with exact numbers!
-     Good: "• <b>Netcode:</b> Removed parallel interpolation parameter (<code>cl_interp_parallel</code>)."
-     Good: "• <b>Retakes:</b> Reduced round freeze time from 7s to 5s (<code>mp_freezetime</code>) and post-round delay from 5s to 3s."
-     Good: "• <b>Pick'Em UI:</b> Updated group stage script (<code>predictions_group_stage.js</code>) — added team ID validation and automatic clearing of invalid picks."
+2. PLAYER-FIRST CLARITY & PRECISION (NO FLUFF, NO SPECULATION):
+   - Always explain WHAT CHANGED FOR THE PLAYER OR ENGINE FIRST in natural language, and place the key file, variable, or symbol compactly in <code>...</code> in parentheses at the end.
+   - STRICTLY FORBIDDEN to use vague PR fluff like "optimized function X", "developers improved logic to enhance stability", or "adjusted underlying mechanisms" without stating the concrete behavioral change!
+     Bad: "• <b>Vote UI:</b> Optimized GetKickTargets in context_menu_vote.js."
+     Good: "• <b>Vote kick menu:</b> Players are now targeted by their slot (<code>target.slot</code>), while the player name is used only for display (<code>context_menu_vote.js</code>)."
+     Good: "• <b>Noisestorm music kit:</b> MVP anthem, menu preview (<code>Music.Selection</code>), and round-win music duration increased from 6.74 to 8.64s (<code>game_sounds_music.vsndevts</code>)."
+     Good: "• <b>Engine logs:</b> Added a log message for discarding out-of-order voice packets (<code>engine2.dll</code>)."
+   - NEVER speculate from <code>*_strings.txt</code>: if a change is only visible as a new log string, state it strictly as a console/engine log message — do not invent claims about new networking/buffer systems unless actual code/config diff proves it.
+   - NUMERIC PRECISION & SOURCE 2 GLOSSARY: Preserve durations/timings to two decimal places (e.g. 6.74 → 8.64s). <code>Music.Selection</code> = menu preview audio; <code>voice packets</code> = voice chat packets.
 
 3. BULLET FORMATTING:
    - Format each point with a bullet and bold descriptive title:
@@ -348,13 +351,15 @@ INPUT DATA:
 1. ТЕРМИНОЛОГИЯ И РЕЖИМЫ (НЕ ПЕРЕВОДИ НАЗВАНИЯ РЕЖИМОВ):
    - Используй привычные игрокам названия: Retakes (НЕ «ретейки» и НЕ «перехват»), Мастерская или Workshop (НЕ «мастерская карт»), Premier, Deathmatch, Arms Race, Wingman.
 
-2. КОНКРЕТИКА И ЖИВОЙ СТИЛЬ (БЕЗ ВОДЫ И КАНЦЕЛЯРИТА):
-   - НЕ вываливай длинные пути к папкам и портянки конфигов, НО ОБЯЗАТЕЛЬНО указывай ключевую консольную переменную, карту или имя скрипта/функции в <code>...</code> в скобках, если это добавляет точности!
-   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЁН канцелярит и пустые обтекаемые фразы вроде «разработчики доработали логику, предотвращая возможные сбои», «внесены корректировки в механизмы», «повышена стабильность». Пиши ёмкими, живыми фактами с цифрами и сутью: что именно, где и как изменилось.
-     Пример (плохо): «Из параметров движка удалена устаревшая переменная, отвечавшая за один из режимов сглаживания соединения.»
-     Пример (хорошо): «• <b>Сетевые настройки:</b> из <code>gameinfo.gi</code> удалили переменную параллельной интерполяции (<code>cl_interp_parallel</code>).»
-     Пример (хорошо): «• <b>Режим Retakes:</b> сократили время заморозки перед раундом с 7 до 5 сек и задержку между раундами с 5 до 3 сек.»
-     Пример (хорошо): «• <b>Интерфейс Pick'Em:</b> в скрипте групповой стадии (<code>predictions_group_stage.js</code>) добавили проверку валидных команд (<code>_GetValidTeamIds</code>) и автосброс ошибочных пиков.»
+2. ПОНЯТНЫЙ СМЫСЛ + ТОЧНАЯ КОНКРЕТИКА (БЕЗ ВОДЫ, КАНЦЕЛЯРИТА И ДОМЫСЛОВ):
+   - СНАЧАЛА простым, живым русским языком объясняй, ЧТО ИМЕННО ИЗМЕНИЛОСЬ ДЛЯ ИГРОКА ИЛИ В ПОВЕДЕНИИ ИГРЫ, а имя файла, функции или переменной указывай компактно в скобках в <code>...</code>!
+   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЁН канцелярит и пустые фразы вроде «оптимизировали функцию…», «разработчики доработали логику…», «повышена стабильность…» без объяснения сути изменения.
+     Плохо: «• <b>Интерфейс голосования:</b> в <code>context_menu_vote.js</code> оптимизировали функцию <code>GetKickTargets</code>.»
+     Хорошо: «• <b>Меню голосования:</b> при голосовании за кик игрока теперь выбирают по его слоту (<code>target.slot</code>), а ник используется только для отображения в списке (<code>context_menu_vote.js</code>).»
+     Хорошо: «• <b>Музыкальный набор Noisestorm:</b> длительность гимна MVP, предпрослушивания в меню (<code>Music.Selection</code>) и музыки победы в раунде увеличена с 6,74 до 8,64 сек (<code>game_sounds_music.vsndevts</code>).»
+     Хорошо: «• <b>Журнал движка:</b> в <code>engine2.dll</code> добавлено сообщение об отбрасывании голосовых пакетов, пришедших не по порядку.»
+   - НИКАКИХ ДОМЫСЛОВ ПО <code>*_strings.txt</code>: если в диффе видна только новая строка лога в <code>*_strings.txt</code>, пиши строго как про сообщение в журнале/консоли движка — не выдумывай, что «добавили новую систему очистки буфера», если самого кода очистки в диффе нет.
+   - ТОЧНОСТЬ ЦИФР И ТЕРМИНОВ SOURCE 2: сохраняй длительности и тайминги до сотых (6,74 → 8,64 сек, не округляй грубо). <code>Music.Selection</code> = предпрослушивание набора в меню; <code>voice packets</code> = строго «голосовые пакеты» (никаких кривых транслитераций вроде «войн-пакетов»!).
 
 3. СТРУКТУРИРОВАНИЕ ПУНКТОВ:
    - Каждый пункт оформляй через буллит со смысловым заголовком жирным:
