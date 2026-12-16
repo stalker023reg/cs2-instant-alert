@@ -18,35 +18,45 @@ from app.steam.types import AppUpdateData, BranchInfo, SteamSource
 
 
 @pytest.mark.asyncio
-async def test_steam_operation_runs_through_own_gevent_hub(monkeypatch) -> None:
+async def test_steam_ws_client_get_product_info_unpacks_pics_response() -> None:
+    import gzip
+    import struct
+    from steam.core.msg import MsgProto
+    from steam.enums.emsg import EMsg
+
     settings = AppSettings(_env_file=None, steam_anonymous_login=True)
     wrapper = AsyncSteamClient(settings)
-    wrapper._thread = MagicMock()
-    wrapper._thread.is_alive.return_value = True
-
-    class ImmediateLoop:
-        def run_callback_threadsafe(self, callback, *args):
-            callback(*args)
-
-    wrapper._gevent_hub = SimpleNamespace(loop=ImmediateLoop())
-    wrapper.client = MagicMock()
-    wrapper.client.get_product_info.return_value = {"apps": {730: {}}}
     wrapper._connected.set()
+    wrapper._steam_id = 123456
+    wrapper._session_id = 789
 
-    # Make gevent.spawn execute synchronously with arguments
-    monkeypatch.setattr("app.steam.client.gevent.spawn", lambda fn, *args: fn(*args))
+    # Build a real gzipped EMsg.Multi containing ClientPICSProductInfoResponse for app 730
+    inner = MsgProto(EMsg.ClientPICSProductInfoResponse)
+    inner.header.jobid_target = 1001
+    app_entry = inner.body.apps.add()
+    app_entry.appid = 730
+    app_entry.change_number = 42270704
+    app_entry.missing_token = False
+    app_entry.buffer = b'"appinfo"\n{\n\t"depots"\n\t{\n\t\t"branches"\n\t\t{\n\t\t\t"public"\n\t\t\t{\n\t\t\t\t"buildid"\t\t"27215354"\n\t\t\t}\n\t\t}\n\t}\n}\n\x00'
+    inner.body.response_pending = False
+    inner_bytes = inner.serialize()
 
-    # Automatically drain task queue when task is put
-    orig_put = wrapper._task_queue.put
-    def auto_drain(item):
-        orig_put(item)
-        wrapper._drain_task_queue()
-    monkeypatch.setattr(wrapper._task_queue, "put", auto_drain)
+    multi = MsgProto(EMsg.Multi)
+    payload = struct.pack("<I", len(inner_bytes)) + inner_bytes
+    multi.body.size_unzipped = len(payload)
+    multi.body.message_body = gzip.compress(payload)
 
+    class FakeWS:
+        async def send(self, data: bytes) -> None:
+            for eid, full_raw, hlen in __import__("app.steam.client", fromlist=["_unpack_messages"])._unpack_messages(multi.serialize()):
+                wrapper._dispatch_message(eid, full_raw, hlen)
+
+    wrapper._ws = FakeWS()
     result = await wrapper.get_product_info([730])
 
-    assert result == {"apps": {730: {}}}
-    wrapper.client.get_product_info.assert_called_once_with(apps=[730], packages=[])
+    assert 730 in result["apps"]
+    assert result["apps"][730]["_change_number"] == 42270704
+    assert result["apps"][730]["depots"]["branches"]["public"]["buildid"] == "27215354"
 
 
 @pytest.mark.asyncio

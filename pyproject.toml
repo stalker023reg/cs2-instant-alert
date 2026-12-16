@@ -28,6 +28,7 @@ dependencies = [
 
     # --- Steam ---
     "steam[client]>=1.4.4,<2.0",
+    "websockets>=13.0,<16.0",
 
     # --- Notifications ---
     "httpx>=0.28.0,<1.0",
