@@ -112,3 +112,28 @@ async def test_watchdog_triggers_steam_client_restart_on_prolonged_disconnect() 
     
     await watchdog._check_health()
     steam_client.restart.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_health_service_steam_client_requires_logged_on_and_event() -> None:
+    from app.services.health_service import HealthService
+
+    settings = AppSettings(_env_file=None, steam_anonymous_login=True)
+    steam_client = AsyncSteamClient(settings)
+    steam_client.client = MagicMock(connected=True, logged_on=False)
+
+    hs = HealthService(
+        session_factory=MagicMock(),
+        steam_client=steam_client,
+        event_bus=MagicMock(),
+        orchestrator=MagicMock(),
+        settings=settings,
+    )
+
+    # TCP connected without login must report False
+    assert await hs._check_steam_client() is False
+
+    # Logged on + _connected event set -> True
+    steam_client.client.logged_on = True
+    steam_client._connected.set()
+    assert await hs._check_steam_client() is True

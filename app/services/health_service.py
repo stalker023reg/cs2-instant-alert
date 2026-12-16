@@ -92,9 +92,14 @@ class HealthService:
             return False
 
     async def _check_steam_client(self) -> bool:
-        if not self.steam_client.client or not getattr(self.steam_client.client, "connected", False):
+        client = self.steam_client.client
+        if not client:
             return False
-        return True
+        return bool(
+            getattr(client, "connected", False)
+            and getattr(client, "logged_on", False)
+            and self.steam_client._connected.is_set()
+        )
 
     async def _check_telegram_bot(self) -> bool:
         token = self.settings.telegram_bot_token.get_secret_value()
