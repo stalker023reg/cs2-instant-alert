@@ -59,15 +59,34 @@ class UpdateService:
             return False
 
         previous_build_id = app_state.last_build_id
+        now = datetime.now(UTC)
 
-        # Check if build ID changed
+        # Guard 1: Never allow stale fallback sources (e.g. SteamCMD cache) to roll back build_id
+        if (
+            previous_build_id is not None
+            and public_build_id.isdigit()
+            and previous_build_id.isdigit()
+            and int(public_build_id) < int(previous_build_id)
+        ):
+            await logger.awarning(
+                "stale_build_id_ignored",
+                stale_build_id=public_build_id,
+                current_build_id=previous_build_id,
+                source=str(data.source),
+            )
+            await self.state_repo.update_state(game_id, check_time=now)
+            return False
+
+        # Guard 2: Record build history and only trigger alert if this build_id has never been seen
+        is_new_build_in_history = await self._record_build_history(game_id, public_build_id, data, now)
+
+        # Check if build ID changed and is genuinely new
         is_new_update = (
             previous_build_id is not None
             and public_build_id != previous_build_id
+            and bool(is_new_build_in_history)
         )
         is_first_seen = previous_build_id is None
-
-        now = datetime.now(UTC)
         
         public_branch = data.branches.get("public")
         if public_branch and public_branch.time_updated:
@@ -76,9 +95,6 @@ class UpdateService:
             new_update_time = now
         else:
             new_update_time = app_state.last_update_at
-
-        # Update build history regardless
-        await self._record_build_history(game_id, public_build_id, data, now)
 
         # Update app state
         await self.state_repo.update_state(
@@ -107,12 +123,13 @@ class UpdateService:
         build_id: str,
         data: AppUpdateData,
         now: datetime,
-    ) -> None:
-        """Record or update build history."""
+    ) -> bool:
+        """Record or update build history. Returns True if this build_id is newly seen."""
         existing = await self.history_repo.get_by_build_id(game_id, build_id, "public")
 
         if existing:
             await self.history_repo.update_by_id(existing.id, last_seen_at=now)
+            return False
         else:
             new_history = BuildHistory(
                 game_id=game_id,
@@ -123,6 +140,7 @@ class UpdateService:
                 last_seen_at=now,
             )
             await self.history_repo.create(new_history)
+            return True
 
     async def _handle_new_update(
         self,

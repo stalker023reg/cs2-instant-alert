@@ -88,6 +88,43 @@ async def test_update_service_preserves_previous_build_id() -> None:
     assert service._handle_new_update.await_args.args[1:3] == ("100", "200")
 
 
+@pytest.mark.asyncio
+async def test_update_service_ignores_stale_lower_build_and_already_seen_build() -> None:
+    service = UpdateService(AsyncMock(), AsyncMock())
+    service._handle_new_update = AsyncMock()
+    service.state_repo = MagicMock()
+    service.state_repo.update_state = AsyncMock()
+
+    # 1. Stale lower build_id (e.g. SteamCMD cache 27215354 when PICS already saw 27459479)
+    service._record_build_history = AsyncMock(return_value=False)
+    app_state = SteamAppState(game_id=MagicMock(), last_build_id="27459479")
+    stale_data = AppUpdateData(
+        app_id=730,
+        source=SteamSource.PICS,
+        checked_at=datetime.now(UTC),
+        branches={"public": BranchInfo(name="public", build_id="27215354")},
+    )
+    detected_stale = await service.process_steam_data(MagicMock(), app_state, stale_data)
+    assert detected_stale is False
+    service._handle_new_update.assert_not_awaited()
+    # Must NOT roll back last_build_id in update_state
+    assert "build_id" not in service.state_repo.update_state.await_args.kwargs
+
+    # 2. Higher build_id that already exists in build_history (no duplicate alert)
+    service._record_build_history = AsyncMock(return_value=False)
+    app_state_old = SteamAppState(game_id=MagicMock(), last_build_id="27215354")
+    already_seen_data = AppUpdateData(
+        app_id=730,
+        source=SteamSource.PICS,
+        checked_at=datetime.now(UTC),
+        branches={"public": BranchInfo(name="public", build_id="27459479")},
+    )
+    detected_dup = await service.process_steam_data(MagicMock(), app_state_old, already_seen_data)
+    assert detected_dup is False
+    service._handle_new_update.assert_not_awaited()
+    assert service.state_repo.update_state.await_args.kwargs["build_id"] == "27459479"
+
+
 def test_sensitive_data_filter_redacts_telegram_token() -> None:
     record = logging.LogRecord(
         name="telegram.ext.ExtBot",
