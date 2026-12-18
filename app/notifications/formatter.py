@@ -21,6 +21,7 @@ class TelegramFormatter:
         language: str = "ru",
         patch_notes_html: str | None = None,
         patch_url: str | None = None,
+        blog_url: str | None = None,
         datamine_url: str | None = None,
         ai_analyzed: bool = False,
         depot_diff_html: str | None = None,
@@ -91,6 +92,9 @@ class TelegramFormatter:
             if patch_url:
                 link_text = "Official Steam Announcement" if is_en else "Официальный пост в Steam"
                 footer_links.append(f'🌐 <a href="{patch_url}">{link_text}</a>')
+            if blog_url and blog_url != patch_url:
+                blog_text = "Valve Blog" if is_en else "Блог Valve"
+                footer_links.append(f'📰 <a href="{blog_url}">{blog_text}</a>')
             if datamine_url:
                 dm_text = "Datamine (GitHub)" if is_en else "Датамайн (GitHub)"
                 footer_links.append(f'🔎 <a href="{datamine_url}">{dm_text}</a>')

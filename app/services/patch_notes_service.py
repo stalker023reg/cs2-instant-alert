@@ -171,8 +171,11 @@ class PatchNotesService:
 
                 try:
                     # 1. Check Steam News API if we haven't found official patch notes yet
-                    if not cached_news_item:
-                        cached_news_item = await self.steam_news_fetcher.fetch_latest_patchnotes(event.detected_at)
+                    #    (keep checking if we only caught a blog post before the patch notes appeared)
+                    if not cached_news_item or not getattr(cached_news_item, "is_patchnotes", True):
+                        fetched_news = await self.steam_news_fetcher.fetch_latest_patchnotes(event.detected_at)
+                        if fetched_news:
+                            cached_news_item = fetched_news
 
                     # 2. Check GitHub GameTracking-CS2 if we haven't found matching commit yet
                     if not cached_datamine_commit:
@@ -188,6 +191,10 @@ class PatchNotesService:
                     # 3. Decision Logic:
                     # Case A: BOTH official notes and datamining are ready -> Complete definitive report!
                     if cached_datamine_commit and cached_news_item:
+                        # Refresh once so any accompanying blog post published seconds later is merged
+                        refreshed_news = await self.steam_news_fetcher.fetch_latest_patchnotes(event.detected_at)
+                        if refreshed_news:
+                            cached_news_item = refreshed_news
                         await logger.ainfo(
                             "datamine_and_official_notes_both_ready",
                             update_id=str(event.update_id),
@@ -289,6 +296,7 @@ class PatchNotesService:
             patch_notes_html=formatted_html_ru,
             patch_notes_html_en=formatted_html_en,
             patch_url=patch_url,
+            blog_url=getattr(news_item, "blog_url", None),
             is_waiting_datamine=True,
             edit_reason="PATCH_NOTES_ADDED",
         )
@@ -302,6 +310,7 @@ class PatchNotesService:
         """Stage 3: Run Gemini AI analysis on real diff + patch notes and edit delivered Telegram messages."""
         raw_patch_notes = news_item.contents if news_item else None
         patch_url = news_item.url if news_item else None
+        blog_url = getattr(news_item, "blog_url", None) if news_item else None
         datamine_url = datamine_commit.commit_url if datamine_commit else None
 
         git_diff = datamine_commit.filtered_diff if datamine_commit else None
@@ -422,6 +431,7 @@ class PatchNotesService:
             patch_notes_html=formatted_html_ru,
             patch_notes_html_en=formatted_html_en,
             patch_url=patch_url,
+            blog_url=blog_url,
             datamine_url=datamine_url,
             patch_version=patch_version,
             ai_analyzed=ai_analyzed,
@@ -547,6 +557,7 @@ class PatchNotesService:
                 patch_notes_html=formatted_html_ru,
                 patch_notes_html_en=formatted_html_en,
                 patch_url=news_item.url,
+                blog_url=getattr(news_item, "blog_url", None),
                 ai_analyzed=False,
                 is_timeout=True,
                 is_waiting_datamine=False,
@@ -596,6 +607,7 @@ class PatchNotesService:
         event: UpdateDetectedEvent,
         patch_notes_html: str | None,
         patch_url: str | None = None,
+        blog_url: str | None = None,
         datamine_url: str | None = None,
         patch_version: str | None = None,
         is_timeout: bool = False,
@@ -633,6 +645,7 @@ class PatchNotesService:
                         event=event,
                         patch_notes_html=user_patch_notes,
                         patch_url=patch_url,
+                        blog_url=blog_url,
                         datamine_url=datamine_url,
                         ai_analyzed=ai_analyzed,
                         depot_diff_html=depot_diff_html,

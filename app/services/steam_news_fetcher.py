@@ -25,7 +25,7 @@ logger = get_logger("system")
 
 @dataclass
 class SteamNewsItem:
-    """Represents a validated official patch notes news item."""
+    """Represents a validated official patch notes news item (with optional accompanying blog post)."""
 
     gid: str
     title: str
@@ -33,6 +33,8 @@ class SteamNewsItem:
     url: str
     date: datetime
     feedname: str
+    blog_url: str | None = None
+    is_patchnotes: bool = True
 
 
 class SteamNewsFetcher:
@@ -76,6 +78,59 @@ class SteamNewsFetcher:
 
         return None
 
+    @staticmethod
+    def _is_patchnotes_item(title: str, tags: list[str] | None = None) -> bool:
+        """Return True if the item is an actual update/patch-notes post rather than a general blog post."""
+        lower_title = title.lower()
+        return (
+            "patchnotes" in (tags or [])
+            or "release notes" in lower_title
+            or "counter-strike 2 update" in lower_title
+        )
+
+    @staticmethod
+    def _merge_items(items: list[SteamNewsItem]) -> SteamNewsItem | None:
+        """Prioritize official patch notes and append any accompanying Valve blog post(s)."""
+        if not items:
+            return None
+
+        seen_keys: set[str] = set()
+        unique: list[SteamNewsItem] = []
+        for item in sorted(items, key=lambda x: x.date, reverse=True):
+            key = item.gid or item.url
+            if key and key in seen_keys:
+                continue
+            if key:
+                seen_keys.add(key)
+            unique.append(item)
+
+        patch_items = [i for i in unique if i.is_patchnotes]
+        blog_items = [i for i in unique if not i.is_patchnotes]
+
+        if patch_items:
+            primary = patch_items[0]
+            combined_contents = primary.contents
+            blog_url: str | None = None
+            if blog_items:
+                blog_url = blog_items[0].url
+                blog_blocks = [
+                    f"[p][b]Official Blog Post: {b.title}[/b][/p]\n{b.contents}"
+                    for b in blog_items
+                ]
+                combined_contents = f"{combined_contents}\n\n" + "\n\n".join(blog_blocks)
+            return SteamNewsItem(
+                gid=primary.gid,
+                title=primary.title,
+                contents=combined_contents,
+                url=primary.url,
+                date=primary.date,
+                feedname=primary.feedname,
+                blog_url=blog_url,
+                is_patchnotes=True,
+            )
+
+        return blog_items[0]
+
     async def _fetch_from_webapi(
         self,
         client: httpx.AsyncClient,
@@ -101,6 +156,7 @@ class SteamNewsFetcher:
 
         data = resp.json()
         newsitems = data.get("appnews", {}).get("newsitems", [])
+        matched: list[SteamNewsItem] = []
 
         for item in newsitems:
             feedname = item.get("feedname", "")
@@ -117,13 +173,12 @@ class SteamNewsFetcher:
             # Filter: official announcement / patchnotes (reject 3rd-party press feeds)
             feed_type = item.get("feed_type")
             is_external = (feed_type == 0) or (bool(feedname) and feedname != "steam_community_announcements")
+            is_patchnotes = self._is_patchnotes_item(title, tags)
             is_official = (
                 not is_external
                 and (
                     feedname == "steam_community_announcements"
-                    or "patchnotes" in tags
-                    or "release notes" in title.lower()
-                    or "counter-strike 2 update" in title.lower()
+                    or is_patchnotes
                 )
             )
 
@@ -144,18 +199,22 @@ class SteamNewsFetcher:
                 gid=gid,
                 title=title,
                 date=item_date.isoformat(),
+                is_patchnotes=is_patchnotes,
             )
 
-            return SteamNewsItem(
-                gid=gid,
-                title=title,
-                contents=raw_contents,
-                url=patch_url,
-                date=item_date,
-                feedname=feedname,
+            matched.append(
+                SteamNewsItem(
+                    gid=gid,
+                    title=title,
+                    contents=raw_contents,
+                    url=patch_url,
+                    date=item_date,
+                    feedname=feedname,
+                    is_patchnotes=is_patchnotes,
+                )
             )
 
-        return None
+        return self._merge_items(matched)
 
     async def _fetch_from_rss(
         self,
@@ -179,6 +238,7 @@ class SteamNewsFetcher:
                 return None
 
             root = ET.fromstring(resp.text)
+            matched: list[SteamNewsItem] = []
             for item in root.findall("./channel/item"):
                 title = item.findtext("title") or ""
                 pub_date_str = item.findtext("pubDate") or ""
@@ -195,13 +255,7 @@ class SteamNewsFetcher:
                 if not (window_start <= item_date <= window_end):
                     continue
 
-                is_official = (
-                    "update" in title.lower()
-                    or "release notes" in title.lower()
-                    or "patch" in title.lower()
-                )
-                if not is_official:
-                    continue
+                is_patchnotes = self._is_patchnotes_item(title)
 
                 link = item.findtext("link") or ""
                 guid = item.findtext("guid") or ""
@@ -213,15 +267,20 @@ class SteamNewsFetcher:
                     gid=gid,
                     title=title,
                     date=item_date.isoformat(),
+                    is_patchnotes=is_patchnotes,
                 )
-                return SteamNewsItem(
-                    gid=gid,
-                    title=title,
-                    contents=contents,
-                    url=link or (f"https://steamcommunity.com/games/{CS2_APP_ID}/announcements/detail/{gid}" if gid else ""),
-                    date=item_date,
-                    feedname="steam_community_announcements",
+                matched.append(
+                    SteamNewsItem(
+                        gid=gid,
+                        title=title,
+                        contents=contents,
+                        url=link or (f"https://steamcommunity.com/games/{CS2_APP_ID}/announcements/detail/{gid}" if gid else ""),
+                        date=item_date,
+                        feedname="steam_community_announcements",
+                        is_patchnotes=is_patchnotes,
+                    )
                 )
+            return self._merge_items(matched)
         except Exception as e:
             await logger.awarning("steam_rss_parse_error", error=str(e))
             return None

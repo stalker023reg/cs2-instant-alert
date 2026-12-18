@@ -247,3 +247,80 @@ class TestSteamNewsFetcher:
         item = await fetcher.fetch_latest_patchnotes(detected_at)
         assert item is None
 
+    async def test_blog_post_is_merged_into_patchnotes_not_replacing_it(
+        self, mocker: MagicMock
+    ) -> None:
+        from app.services.steam_news_fetcher import SteamNewsFetcher
+
+        fetcher = SteamNewsFetcher()
+        detected_at = datetime(2026, 12, 16, 23, 8, 0, tzinfo=timezone.utc)
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        # Blog post appears BEFORE patch notes in the API response
+        mock_resp.json.return_value = {
+            "appnews": {
+                "newsitems": [
+                    {
+                        "gid": "1852363463726825",
+                        "title": "Singapore 2026 Major Champions",
+                        "feedname": "steam_community_announcements",
+                        "tags": [],
+                        "date": int(detected_at.timestamp()) + 120,
+                        "contents": "FURIA reached the Major Grand Finals...",
+                    },
+                    {
+                        "gid": "1852363463726828",
+                        "title": "Counter-Strike 2 Update",
+                        "feedname": "steam_community_announcements",
+                        "tags": ["patchnotes"],
+                        "date": int(detected_at.timestamp()) + 113,
+                        "contents": "[p]Mirage: Fixed a pixel gap[/p]",
+                    },
+                ]
+            }
+        }
+
+        mocker.patch("httpx.AsyncClient.get", AsyncMock(return_value=mock_resp))
+        item = await fetcher.fetch_latest_patchnotes(detected_at)
+        assert item is not None
+        assert item.is_patchnotes is True
+        assert item.gid == "1852363463726828"
+        assert item.url.endswith("/1852363463726828")
+        assert item.blog_url is not None and item.blog_url.endswith("/1852363463726825")
+        assert "Mirage: Fixed a pixel gap" in item.contents
+        assert "Singapore 2026 Major Champions" in item.contents
+        assert "FURIA reached the Major Grand Finals..." in item.contents
+
+
+def test_formatter_includes_blog_link_when_present() -> None:
+    import uuid
+    from app.events.types import UpdateDetectedEvent
+    from app.notifications.formatter import TelegramFormatter
+
+    event = UpdateDetectedEvent(
+        update_id=uuid.uuid4(),
+        game_id=uuid.uuid4(),
+        game_slug="cs2",
+        game_name="Counter-Strike 2",
+        build_id="27215354",
+        previous_build_id="27425232",
+        detected_at=datetime(2026, 12, 16, 23, 8, 48, tzinfo=timezone.utc),
+        is_critical=False,
+        raw_data={"app_id": 730, "source": "pics", "checked_at": "2026-12-16T23:08:48Z"},
+    )
+    html = TelegramFormatter.format_update_alert(
+        event=event,
+        language="ru",
+        patch_notes_html="• <b>Патч:</b> детали",
+        patch_url="https://steamcommunity.com/games/730/announcements/detail/1852363463726828",
+        blog_url="https://steamcommunity.com/games/730/announcements/detail/1852363463726825",
+        datamine_url="https://github.com/SteamTracking/GameTracking-CS2/commit/de7907ab",
+        ai_analyzed=True,
+        patch_version="1.42.0.2",
+    )
+    assert "Официальный пост в Steam" in html
+    assert "Блог Valve" in html
+    assert "Датамайн (GitHub)" in html
+
+
