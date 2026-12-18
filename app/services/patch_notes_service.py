@@ -64,6 +64,7 @@ class PatchNotesService:
 
         self._tasks: set[asyncio.Task[Any]] = set()
         self._x_publishing_updates: set[uuid.UUID] = set()
+        self._x_publishing_builds: set[tuple[uuid.UUID, str]] = set()
 
     async def recover_pending_updates(self) -> None:
         """Find recent updates that haven't received datamining/patch notes and restart polling."""
@@ -460,12 +461,18 @@ class PatchNotesService:
         if not en_text or not en_text.strip():
             return
 
-        # 1. In-memory concurrency guard
-        if event.update_id in self._x_publishing_updates:
-            await logger.ainfo("x_publish_already_in_progress", update_id=str(event.update_id))
+        # 1. In-memory concurrency guard (by update_id and game_id+build_id)
+        build_key = (event.game_id, str(event.build_id))
+        if event.update_id in self._x_publishing_updates or build_key in self._x_publishing_builds:
+            await logger.ainfo(
+                "x_publish_already_in_progress",
+                update_id=str(event.update_id),
+                build_id=event.build_id,
+            )
             return
 
         self._x_publishing_updates.add(event.update_id)
+        self._x_publishing_builds.add(build_key)
         try:
             # 2. Database deduplication & publication status check
             from app.repositories.update_repository import UpdateRepository
@@ -475,6 +482,13 @@ class PatchNotesService:
                 x_info = await update_repo.get_x_thread_info(event.update_id)
                 if x_info and x_info.get("status") == "published":
                     await logger.ainfo("x_publish_already_published", update_id=str(event.update_id))
+                    return
+                if await update_repo.has_x_post_for_build(event.game_id, str(event.build_id)):
+                    await logger.ainfo(
+                        "x_publish_already_published_for_build",
+                        update_id=str(event.update_id),
+                        build_id=event.build_id,
+                    )
                     return
 
             from pathlib import Path
@@ -535,6 +549,7 @@ class PatchNotesService:
             await logger.awarning("x_publish_failed", update_id=str(event.update_id), error=str(x_err))
         finally:
             self._x_publishing_updates.discard(event.update_id)
+            self._x_publishing_builds.discard(build_key)
 
     async def _handle_timeout(
         self,

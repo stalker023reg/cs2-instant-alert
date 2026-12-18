@@ -4,10 +4,13 @@ CS2 Instant Alert — Update Repository.
 
 from __future__ import annotations
 
+import copy
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.update import Update
 from app.repositories.base import BaseRepository
@@ -33,7 +36,7 @@ class UpdateRepository(BaseRepository[Update]):
 
         update_obj = await self.get_by_id(update_id)
         if update_obj:
-            timeline = dict(update_obj.timeline) if update_obj.timeline else {"events": []}
+            timeline = copy.deepcopy(update_obj.timeline) if update_obj.timeline else {"events": []}
             if "events" not in timeline:
                 timeline["events"] = []
 
@@ -45,6 +48,23 @@ class UpdateRepository(BaseRepository[Update]):
             })
 
             await self.update(update_obj, timeline=timeline)
+            flag_modified(update_obj, "timeline")
+
+    async def has_x_post_for_build(self, game_id: uuid.UUID, build_id: str) -> bool:
+        """Return True if any update record for this game and build_id already published to X."""
+        stmt = (
+            select(Update.timeline)
+            .where(Update.game_id == game_id, Update.build_id == build_id)
+            .order_by(Update.detected_at.desc())
+        )
+        result = await self.session.execute(stmt)
+        for timeline in result.scalars().all():
+            if not isinstance(timeline, dict):
+                continue
+            for event in timeline.get("events", []):
+                if event.get("type") == "x_thread_published":
+                    return True
+        return False
 
     async def get_x_thread_info(self, update_id: uuid.UUID) -> dict[str, Any] | None:
         """

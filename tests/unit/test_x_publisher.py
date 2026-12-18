@@ -293,6 +293,72 @@ class TestXIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertIn("#CS2", post)
         self.assertIn("#CS2Update", post)
 
+    async def test_append_timeline_event_deepcopies_and_flags_modified(self):
+        from app.repositories.update_repository import UpdateRepository
+
+        mock_session = MagicMock()
+        repo = UpdateRepository(mock_session)
+
+        original_events = [{"type": "initial", "metadata": {}}]
+        update_obj = MagicMock()
+        update_obj.timeline = {"events": original_events}
+
+        with (
+            patch.object(repo, "get_by_id", return_value=update_obj),
+            patch.object(repo, "update") as mock_update,
+            patch("app.repositories.update_repository.flag_modified") as mock_flag,
+        ):
+            await repo.append_timeline_event(
+                update_id=uuid.uuid4(),
+                event_type="x_thread_published",
+                source="X / Twitter (@cs2_alert)",
+                metadata={"tweet_ids": ["123"]},
+            )
+
+        # Original list must NOT be mutated in-place
+        self.assertEqual(len(original_events), 1)
+        mock_update.assert_awaited_once()
+        new_timeline = mock_update.call_args.kwargs["timeline"]
+        self.assertEqual(len(new_timeline["events"]), 2)
+        self.assertEqual(new_timeline["events"][1]["type"], "x_thread_published")
+        mock_flag.assert_called_once_with(update_obj, "timeline")
+
+    async def test_publish_to_x_skips_if_build_already_published(self):
+        from unittest.mock import AsyncMock
+        from app.services.patch_notes_service import PatchNotesService
+
+        mock_session = MagicMock()
+        mock_session_ctx = MagicMock()
+        mock_session_ctx.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_ctx.__aexit__ = AsyncMock(return_value=None)
+        session_factory = MagicMock(return_value=mock_session_ctx)
+
+        settings = MagicMock()
+        settings.x_enabled = True
+        settings.github_token = None
+
+        x_publisher = MagicMock()
+        x_publisher.publish_thread = AsyncMock(return_value=["999"])
+
+        service = PatchNotesService(
+            session_factory=session_factory,
+            telegram_channel=MagicMock(),
+            settings=settings,
+            x_publisher=x_publisher,
+        )
+
+        with (
+            patch("app.repositories.update_repository.UpdateRepository.get_x_thread_info", AsyncMock(return_value=None)),
+            patch("app.repositories.update_repository.UpdateRepository.has_x_post_for_build", AsyncMock(return_value=True)),
+        ):
+            await service._publish_to_x_if_needed(
+                event=self.event,
+                en_text="Update details",
+                patch_version="1.42.0.2",
+            )
+
+        x_publisher.publish_thread.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
