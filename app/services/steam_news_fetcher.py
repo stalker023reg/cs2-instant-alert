@@ -114,7 +114,7 @@ class SteamNewsFetcher:
             if blog_items:
                 blog_url = blog_items[0].url
                 blog_blocks = [
-                    f"[p][b]Official Blog Post: {b.title}[/b][/p]\n{b.contents}"
+                    f"[p]\\[ Official Blog Post: {b.title} ][/p]\n{b.contents}"
                     for b in blog_items
                 ]
                 combined_contents = f"{combined_contents}\n\n" + "\n\n".join(blog_blocks)
