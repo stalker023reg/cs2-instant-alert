@@ -199,6 +199,19 @@ class GeminiAnalysisService:
 
     # ─── Prompt Engineering ───
 
+    @staticmethod
+    def _split_patch_notes_and_blog(raw_patch_notes: str | None) -> tuple[str | None, str | None]:
+        """Split combined Steam news text into (official_patch_notes, blog_post_text)."""
+        if not raw_patch_notes or not raw_patch_notes.strip():
+            return None, None
+        marker_pattern = r"\[p\]\\\[\s*Official Blog Post:\s*(.*?)\s*\]\[/p\]"
+        match = re.search(marker_pattern, raw_patch_notes)
+        if not match:
+            return raw_patch_notes.strip(), None
+        patch_part = raw_patch_notes[: match.start()].strip() or None
+        blog_part = raw_patch_notes[match.start() :].strip() or None
+        return patch_part, blog_part
+
     def _build_prompt(
         self,
         raw_patch_notes: str | None = None,
@@ -209,13 +222,19 @@ class GeminiAnalysisService:
     ) -> str:
         """Construct the prompt using strict anti-hallucination rules."""
         is_en = (language or "").lower().startswith("en")
+        official_notes, blog_text = self._split_patch_notes_and_blog(raw_patch_notes)
 
         if is_en:
             version_header = f"Update version (steam.inf): {patch_version}\n" if patch_version else ""
             patch_notes_section = (
-                f"### 1. Official Valve Patch Notes:\n{raw_patch_notes}\n"
-                if (raw_patch_notes and raw_patch_notes.strip())
+                f"### 1. Official Valve Patch Notes:\n{official_notes}\n"
+                if official_notes
                 else "### 1. Official Valve Patch Notes:\n(No official patch notes available — technical/silent update)\n"
+            )
+            blog_section = (
+                f"\n### 1b. Official Valve Blog Post (separate announcement):\n{blog_text}\n"
+                if blog_text
+                else ""
             )
             diff_section = (
                 f"### 2. Actual Git Diff from GameTracking-CS2:\n{git_diff}\n"
@@ -233,6 +252,7 @@ If game depots contain modified files not mentioned in official notes, highlight
 {version_header}
 Input data:
 1. Official Valve patch notes (may be absent for technical/silent patches).
+1b. Official Valve blog post (optional separate announcement published alongside the update).
 2. Real Git Diff of modified game files from the GameTracking-CS2 repository.
 
 YOUR GOAL:
@@ -255,6 +275,14 @@ CORE RULES:
 3. BULLET FORMATTING:
    - Format each point with a bullet and bold descriptive title:
      • <b>Summary title:</b> detailed explanation in natural English.
+
+3b. STRICT SOURCE ATTRIBUTION (CRITICAL):
+   - Keep facts strictly separated by their REAL source:
+     * Facts from Section 1 (Official Valve Patch Notes) -> put in «🎯 <b>Key Highlights:</b>».
+     * Facts from Section 1b (Official Valve Blog Post — e.g. match results, discount percentages, season end dates, Armory last-chance announcements, Rank 40 requirements) -> put in «📰 <b>From Valve's Blog:</b>». NEVER put blog-only facts into «🔎 <b>Game File Discoveries:</b>»!
+     * Facts from Section 2 (Git Diff) NOT mentioned in Section 1 or 1b -> put in «🔎 <b>Game File Discoveries:</b>».
+   - NEVER attach a filename in <code>...</code> (such as <code>items_game.txt</code> or <code>pak01_dir.txt</code>) to a fact that came ONLY from the patch notes or blog post! Only cite a filename when that exact change is directly shown on added (<code>+</code>) or removed (<code>-</code>) lines in Section 2.
+   - Ignore unchanged context lines (lines without leading <code>+</code> or <code>-</code>) when listing datamine changes.
 
 4. DATAMINED FINDINGS ("Game File Discoveries"):
    - Put all hidden changes in game resources that aren't mentioned in Valve's official text:
@@ -287,6 +315,9 @@ If official patch notes EXIST:
 🎯 <b>Key Highlights:</b>
 • <b>...:</b> ...
 
+📰 <b>From Valve's Blog:</b> (ONLY if Section 1b blog post exists in input)
+• <b>...:</b> ...
+
 🔎 <b>Game File Discoveries:</b>
 • <b>...:</b> ...
 
@@ -300,6 +331,9 @@ If NO official patch notes:
 First line:
 <i>No official patch notes yet</i>
 
+📰 <b>From Valve's Blog:</b> (ONLY if Section 1b blog post exists in input)
+• <b>...:</b> ...
+
 🔎 <b>Game File Discoveries:</b>
 • <b>...:</b> ...
 
@@ -310,7 +344,7 @@ If only binary recompile without gameplay/settings/UI changes:
 <i>Technical binary update without gameplay, settings or UI changes.</i>
 {undocumented_instructions}
 INPUT DATA:
-{patch_notes_section}
+{patch_notes_section}{blog_section}
 {diff_section}
 {depot_section}
 """
@@ -318,9 +352,14 @@ INPUT DATA:
         version_header = f"Версия обновления (steam.inf): {patch_version}\n" if patch_version else ""
 
         patch_notes_section = (
-            f"### 1. Официальный патчноут от Valve:\n{raw_patch_notes}\n"
-            if (raw_patch_notes and raw_patch_notes.strip())
+            f"### 1. Официальный патчноут от Valve:\n{official_notes}\n"
+            if official_notes
             else "### 1. Официальный патчноут от Valve:\n(Официальный патчноут отсутствует — техническое обновление / бесшумный патч)\n"
+        )
+        blog_section = (
+            f"\n### 1b. Официальный блог Valve (отдельный пост-анонс):\n{blog_text}\n"
+            if blog_text
+            else ""
         )
 
         diff_section = (
@@ -342,6 +381,7 @@ INPUT DATA:
 {version_header}
 На вход ты получаешь:
 1. Официальный патчноут от Valve (может отсутствовать, если патч технический / «бесшумный»).
+1b. Официальный блог Valve (опциональный отдельный пост-анонс, вышедший вместе с обновлением).
 2. Реальный Git Diff измененных файлов игры из репозитория GameTracking-CS2.
 
 ТВОЯ ЗАДАЧА:
@@ -364,6 +404,14 @@ INPUT DATA:
 3. СТРУКТУРИРОВАНИЕ ПУНКТОВ:
    - Каждый пункт оформляй через буллит со смысловым заголовком жирным:
      • <b>Краткая суть:</b> подробное пояснение живым русским языком.
+
+3b. СТРОГОЕ РАЗДЕЛЕНИЕ ИСТОЧНИКОВ (КРИТИЧЕСКИ ВАЖНО):
+   - Строго соблюдай реальный источник каждого факта:
+     * Факты из Раздела 1 (Официальный патчноут от Valve) -> в «🧰 <b>Дополненный патчноут:</b>».
+     * Факты из Раздела 1b (Официальный блог Valve — например, результаты матча, процент скидок, дата окончания сезона Premier, объявления о «последнем шансе» для коллекций Арсенала, требование 40 ранга) -> СТРОГО в отдельный блок «📰 <b>Из блога Valve:</b>». КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО переносить факты из блога в «🕵️ Не вошло в патчноут (Датамайн)»!
+     * Факты из Раздела 2 (Git Diff), которых НЕ было ни в Разделе 1, ни в Разделе 1b -> в «🕵️ <b>Не вошло в патчноут (Датамайн):</b>».
+   - НИКОГДА не приписывай имена файлов в <code>...</code> (например, <code>items_game.txt</code>, <code>pak01_dir.txt</code>) к фактам, которые есть ТОЛЬКО в патчноуте или блоге Valve! Указывай файл в скобках только тогда, когда именно это изменение подтверждается строками с <code>+</code> или <code>-</code> в Разделе 2 (Git Diff).
+   - Игнорируй неизменённые строки контекста (строки без ведущего <code>+</code> или <code>-</code>) при поиске изменений в датамайне.
 
 4. НАХОДКИ ИЗ ДАТАМАЙНА («Не вошло в патчноут» / «Находки в файлах игры»):
    - Помещай сюда все скрытые изменения в ресурсах игры, которых нет в официальном тексте Valve:
@@ -398,6 +446,9 @@ INPUT DATA:
 🧰 <b>Дополненный патчноут:</b>
 • <b>...:</b> ...
 
+📰 <b>Из блога Valve:</b> (ТОЛЬКО если во входных данных есть Раздел 1b — пост из блога)
+• <b>...:</b> ...
+
 🕵️ <b>Не вошло в патчноут (Датамайн):</b>
 • <b>...:</b> ...
 
@@ -411,6 +462,9 @@ INPUT DATA:
 Первая строка:
 <i>Официального списка изменений пока нет</i>
 
+📰 <b>Из блога Valve:</b> (ТОЛЬКО если во входных данных есть Раздел 1b — пост из блога)
+• <b>...:</b> ...
+
 🔎 <b>По анализу файлов игры:</b>
 • <b>...:</b> ...
 
@@ -421,7 +475,7 @@ INPUT DATA:
 <i>Техническое обновление исполняемых файлов без изменений в геймплее, настройках и интерфейсе.</i>
 {undocumented_instructions}
 ВХОДНЫЕ ДАННЫЕ:
-{patch_notes_section}
+{patch_notes_section}{blog_section}
 {diff_section}
 {depot_section}
 """

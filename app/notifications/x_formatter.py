@@ -181,7 +181,7 @@ class XThreadFormatter:
                 continue
 
             # Header detection (starts with an emoji or ends with colon without bullet)
-            is_header = any(line_str.startswith(icon) for icon in ("🎯", "🔎", "🛠", "🔮", "⚙️")) or (
+            is_header = any(line_str.startswith(icon) for icon in ("🎯", "📰", "🔎", "🛠", "🔮", "⚙️")) or (
                 line_str.endswith(":") and not line_str.startswith("•")
             )
 

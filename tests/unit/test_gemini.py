@@ -191,6 +191,26 @@ class TestGeminiAnalysisService:
         assert "Недокументированные изменения" in prompt
         assert "Depot Changes" in prompt
 
+    def test_build_prompt_splits_official_blog_section(self) -> None:
+        service = GeminiAnalysisService(api_key=None)
+        combined = (
+            "[p]Mirage: Fixed a pixel gap[/p]\n\n"
+            "[p]\\[ Official Blog Post: FURIA, Champions of Singapore ][/p]\n"
+            "Armory Collections have been marked as last chance."
+        )
+        prompt_ru = service._build_prompt(raw_patch_notes=combined, language="ru")
+        assert "### 1b. Официальный блог Valve" in prompt_ru
+        assert "📰 <b>Из блога Valve:</b>" in prompt_ru
+        assert "Armory Collections have been marked as last chance." in prompt_ru
+        assert "Mirage: Fixed a pixel gap" in prompt_ru
+
+        prompt_en = service._build_prompt(raw_patch_notes=combined, language="en")
+        assert "### 1b. Official Valve Blog Post" in prompt_en
+        assert "📰 <b>From Valve's Blog:</b>" in prompt_en
+
+        prompt_no_blog = service._build_prompt(raw_patch_notes="[p]Only patch notes[/p]", language="ru")
+        assert "### 1b." not in prompt_no_blog
+
 
 # ─── Depot Diff Helper Tests ───
 
