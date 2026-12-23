@@ -25,6 +25,9 @@ from app.steam.types import AppUpdateData
 
 logger = get_logger("system")
 
+# Throttle repeated stale_build_id_ignored warnings (log 1st, then every 100th)
+_stale_build_log_counts: dict[tuple[str, str, str], int] = {}
+
 
 class UpdateService:
     """Service for handling game updates."""
@@ -68,12 +71,17 @@ class UpdateService:
             and previous_build_id.isdigit()
             and int(public_build_id) < int(previous_build_id)
         ):
-            await logger.awarning(
-                "stale_build_id_ignored",
-                stale_build_id=public_build_id,
-                current_build_id=previous_build_id,
-                source=str(data.source),
-            )
+            stale_key = (str(game_id), public_build_id, str(data.source))
+            count = _stale_build_log_counts.get(stale_key, 0) + 1
+            _stale_build_log_counts[stale_key] = count
+            if count == 1 or count % 100 == 0:
+                await logger.awarning(
+                    "stale_build_id_ignored",
+                    stale_build_id=public_build_id,
+                    current_build_id=previous_build_id,
+                    source=str(data.source),
+                    consecutive=count,
+                )
             await self.state_repo.update_state(game_id, check_time=now)
             return False
 

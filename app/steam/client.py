@@ -320,7 +320,11 @@ class AsyncSteamClient:
 
     def _dispatch_message(self, eid: int, full_raw: bytes, hlen: int) -> None:
         """Route incoming Steam protobuf responses to waiting job queues."""
-        if eid in (EMsg.ClientPICSProductInfoResponse, EMsg.ClientPICSAccessTokenResponse):
+        if eid in (
+            EMsg.ClientPICSProductInfoResponse,
+            EMsg.ClientPICSAccessTokenResponse,
+            EMsg.ClientPICSChangesSinceResponse,
+        ):
             msg = MsgProto(eid)
             msg.header.ParseFromString(full_raw[8 : 8 + hlen])
             job_id = getattr(msg.header, "jobid_target", 0)
@@ -353,6 +357,59 @@ class AsyncSteamClient:
             resp = MsgProto(EMsg.ClientPICSAccessTokenResponse)
             resp.body.ParseFromString(full_raw[8 + hlen :])
             return {t.appid: t.access_token for t in resp.body.app_access_tokens}
+        finally:
+            self._pending_jobs.pop(job_id, None)
+
+    async def get_changes_since(
+        self,
+        since_change_number: int,
+    ) -> tuple[int, set[int], bool] | None:
+        """
+        Lightweight PICS check returning (current_change_number, changed_app_ids, force_full_update).
+        Returns None when using an injected mock client without WebSocket state.
+        """
+        if not isinstance(self.client, _WSClientState):
+            return None
+
+        if not self._connected.is_set() or not self._ws:
+            raise SteamConnectionError("Steam client is not connected", code="STEAM_NOT_CONNECTED")
+
+        job_id = self._next_job_id()
+        q: asyncio.Queue[tuple[int, bytes, int]] = asyncio.Queue()
+        self._pending_jobs[job_id] = q
+        try:
+            req = MsgProto(EMsg.ClientPICSChangesSinceRequest)
+            req.header.steamid = self._steam_id
+            req.header.client_sessionid = self._session_id
+            req.header.jobid_source = job_id
+            req.body.since_change_number = int(since_change_number)
+            req.body.send_app_info_changes = True
+            req.body.send_package_info_changes = False
+            await self._ws.send(req.serialize())
+
+            while True:
+                eid, full_raw, hlen = await asyncio.wait_for(q.get(), timeout=10.0)
+                if eid == -1:
+                    raise SteamConnectionError(
+                        "Steam WebSocket disconnected during PICS changes check",
+                        code="STEAM_DISCONNECTED",
+                    )
+                if eid != EMsg.ClientPICSChangesSinceResponse:
+                    continue
+                resp = MsgProto(EMsg.ClientPICSChangesSinceResponse)
+                resp.body.ParseFromString(full_raw[8 + hlen :])
+                changed_apps = {int(a.appid) for a in resp.body.app_changes}
+                force_full = bool(resp.body.force_full_update or resp.body.force_full_app_update)
+                return int(resp.body.current_change_number), changed_apps, force_full
+        except TimeoutError as exc:
+            raise SteamConnectionError(
+                "Timed out waiting for Steam PICS changes",
+                code="STEAM_OPERATION_TIMEOUT",
+            ) from exc
+        except SteamConnectionError:
+            raise
+        except Exception as exc:
+            raise SteamConnectionError(f"Failed to fetch PICS changes: {exc}", code="PICS_ERROR") from exc
         finally:
             self._pending_jobs.pop(job_id, None)
 

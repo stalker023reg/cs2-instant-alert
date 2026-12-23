@@ -324,3 +324,79 @@ def test_formatter_includes_blog_link_when_present() -> None:
     assert "Датамайн (GitHub)" in html
 
 
+@pytest.mark.asyncio
+async def test_pics_monitor_uses_changes_since_to_skip_heavy_fetch() -> None:
+    from app.steam.pics_monitor import PICSMonitor
+
+    mock_client = MagicMock()
+    first_payload = {
+        "apps": {
+            730: {
+                "_missing_token": False,
+                "_change_number": 1000,
+                "depots": {"branches": {"public": {"buildid": "27459479"}}},
+            }
+        }
+    }
+    second_payload = {
+        "apps": {
+            730: {
+                "_missing_token": False,
+                "_change_number": 1005,
+                "depots": {"branches": {"public": {"buildid": "27500000"}}},
+            }
+        }
+    }
+    mock_client.get_product_info = AsyncMock(side_effect=[first_payload, second_payload])
+    mock_client.get_changes_since = AsyncMock(
+        side_effect=[
+            (1002, {999}, False),   # 730 did NOT change
+            (1005, {730}, False),   # 730 DID change
+        ]
+    )
+
+    monitor = PICSMonitor(mock_client)
+
+    # 1st call: cold cache -> full fetch
+    res1 = await monitor.get_app_data(730)
+    assert res1 is not None and res1.get_public_build_id() == "27459479"
+    assert mock_client.get_product_info.await_count == 1
+
+    # 2nd call: no change for 730 -> returns cached data without heavy fetch
+    res2 = await monitor.get_app_data(730)
+    assert res2 is not None and res2.get_public_build_id() == "27459479"
+    assert mock_client.get_product_info.await_count == 1
+    assert monitor._last_change_number[730] == 1002
+
+    # 3rd call: 730 reported changed -> full fetch triggered immediately
+    res3 = await monitor.get_app_data(730)
+    assert res3 is not None and res3.get_public_build_id() == "27500000"
+    assert mock_client.get_product_info.await_count == 2
+    assert monitor._last_change_number[730] == 1005
+
+
+@pytest.mark.asyncio
+async def test_pics_monitor_distinguishes_empty_buffer_from_missing_token() -> None:
+    from app.steam.pics_monitor import PICSMonitor
+
+    mock_client = MagicMock()
+    mock_client.get_product_info = AsyncMock(
+        return_value={
+            "apps": {
+                730: {
+                    "_missing_token": False,
+                    "_change_number": 42320859,
+                    "_sha": "",
+                    "_size": 0,
+                }
+            }
+        }
+    )
+
+    monitor = PICSMonitor(mock_client)
+    res = await monitor.get_app_data(730)
+    assert res is None
+    assert monitor._hidden_fail_count == 1
+
+
+

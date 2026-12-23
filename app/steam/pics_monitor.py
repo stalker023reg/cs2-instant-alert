@@ -8,6 +8,7 @@ Catalog Service (PICS) via the Steam Client connection.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import time
 
 from app.core.logging import get_logger
 from app.steam.client import AsyncSteamClient, SteamConnectionError
@@ -16,6 +17,9 @@ from app.steam.types import AppUpdateData, BranchInfo, DepotInfo, SteamSource
 from app.utils.retry import async_retry
 
 logger = get_logger("steam")
+
+# Full sanity refresh interval when ClientPICSChangesSinceRequest reports no changes
+_FULL_REFRESH_INTERVAL_SECONDS = 60.0
 
 
 class PICSMonitor(SteamMonitor):
@@ -27,6 +31,9 @@ class PICSMonitor(SteamMonitor):
     def __init__(self, steam_client: AsyncSteamClient) -> None:
         self.client = steam_client
         self._hidden_fail_count: int = 0
+        self._last_data: dict[int, AppUpdateData] = {}
+        self._last_change_number: dict[int, int] = {}
+        self._last_full_fetch_at: dict[int, float] = {}
 
     @property
     def source_name(self) -> SteamSource:
@@ -40,7 +47,33 @@ class PICSMonitor(SteamMonitor):
     async def get_app_data(self, app_id: int) -> AppUpdateData | None:
         """
         Fetch app info from PICS and parse it into standardized format.
+
+        Uses lightweight ClientPICSChangesSinceRequest when cached data is available
+        and only performs a full ~33 KB ClientPICSProductInfoRequest when Steam reports
+        a change for `app_id` or when the periodic sanity refresh interval elapses.
         """
+        cached = self._last_data.get(app_id)
+        last_cn = self._last_change_number.get(app_id)
+        last_fetch = self._last_full_fetch_at.get(app_id, 0.0)
+        needs_full_fetch = (
+            cached is None
+            or last_cn is None
+            or (time.monotonic() - last_fetch) >= _FULL_REFRESH_INTERVAL_SECONDS
+        )
+
+        if not needs_full_fetch and hasattr(self.client, "get_changes_since"):
+            try:
+                changes = await self.client.get_changes_since(last_cn)
+            except SteamConnectionError as e:
+                await logger.awarning("pics_changes_check_failed", app_id=app_id, error=str(e))
+                raise
+            if changes is not None:
+                current_cn, changed_apps, force_full = changes
+                if not force_full and app_id not in changed_apps:
+                    if current_cn > last_cn:
+                        self._last_change_number[app_id] = current_cn
+                    return cached.model_copy(update={"checked_at": datetime.now(UTC)})
+
         try:
             info = await self.client.get_product_info(apps=[app_id])
         except SteamConnectionError as e:
@@ -56,15 +89,21 @@ class PICSMonitor(SteamMonitor):
         # The steam library may return the data directly or wrapped in 'appinfo'
         appinfo = app_data.get("appinfo", app_data)
 
-        # Check if it's a completely empty/hidden response
-        if "_missing_token" in app_data and len(app_data) <= 5: # just meta keys
+        # Distinguish genuine missing access token from transient empty PICS buffer
+        is_meta_only = not appinfo or (
+            len(app_data) <= 5 and all(k.startswith("_") for k in app_data)
+        )
+        if is_meta_only:
             self._hidden_fail_count += 1
+            is_missing_token = bool(app_data.get("_missing_token"))
             # Log sparingly: 1st, then every 500th to avoid log spam
             if self._hidden_fail_count == 1 or self._hidden_fail_count % 500 == 0:
                 await logger.awarning(
-                    "pics_app_hidden_or_missing",
+                    "pics_app_missing_token" if is_missing_token else "pics_app_empty_response",
                     app_id=app_id,
                     consecutive=self._hidden_fail_count,
+                    missing_token=is_missing_token,
+                    change_number=app_data.get("_change_number"),
                 )
             return None
 
@@ -135,5 +174,13 @@ class PICSMonitor(SteamMonitor):
                     manifest_id=str(manifest_id) if manifest_id else None,
                     size_bytes=int(size_bytes) if size_bytes else None,
                 )
+
+        self._last_data[app_id] = result
+        if change_number is not None:
+            self._last_change_number[app_id] = max(
+                int(change_number),
+                self._last_change_number.get(app_id, 0),
+            )
+        self._last_full_fetch_at[app_id] = time.monotonic()
 
         return result
