@@ -376,6 +376,47 @@ async def test_pics_monitor_uses_changes_since_to_skip_heavy_fetch() -> None:
 
 
 @pytest.mark.asyncio
+async def test_pics_monitor_advances_global_change_number_on_force_full() -> None:
+    from app.steam.pics_monitor import PICSMonitor
+
+    mock_client = MagicMock()
+    stale_app_payload = {
+        "apps": {
+            730: {
+                "_missing_token": False,
+                "_change_number": 42320859,
+                "depots": {"branches": {"public": {"buildid": "27459479"}}},
+            }
+        }
+    }
+    mock_client.get_product_info = AsyncMock(
+        side_effect=[stale_app_payload, stale_app_payload]
+    )
+    mock_client.get_changes_since = AsyncMock(
+        side_effect=[
+            (42694811, set(), True),   # force_full=True because 42320859 is too old
+            (42694813, set(), False),  # next tick must use 42694811 -> no force_full
+        ]
+    )
+
+    monitor = PICSMonitor(mock_client)
+    await monitor.get_app_data(730)
+    assert monitor._last_change_number[730] == 42320859
+
+    # force_full triggers full fetch and advances _last_change_number to 42694811
+    await monitor.get_app_data(730)
+    assert monitor._last_change_number[730] == 42694811
+    assert mock_client.get_product_info.await_count == 2
+
+    # Next tick skips heavy fetch using global CN 42694811
+    res = await monitor.get_app_data(730)
+    assert res is not None and res.get_public_build_id() == "27459479"
+    assert mock_client.get_product_info.await_count == 2
+    assert monitor._last_change_number[730] == 42694813
+    assert mock_client.get_changes_since.await_args_list[1].args == (42694811,)
+
+
+@pytest.mark.asyncio
 async def test_pics_monitor_distinguishes_empty_buffer_from_missing_token() -> None:
     from app.steam.pics_monitor import PICSMonitor
 

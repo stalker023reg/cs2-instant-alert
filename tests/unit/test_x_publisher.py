@@ -359,6 +359,70 @@ class TestXIntegration(unittest.IsolatedAsyncioTestCase):
 
         x_publisher.publish_thread.assert_not_called()
 
+    async def test_publish_to_x_uses_thread_and_resumes_partial(self):
+        from unittest.mock import AsyncMock
+        from app.services.patch_notes_service import PatchNotesService
+
+        mock_session = MagicMock()
+        mock_session_ctx = MagicMock()
+        mock_session_ctx.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_ctx.__aexit__ = AsyncMock(return_value=None)
+        session_factory = MagicMock(return_value=mock_session_ctx)
+
+        settings = MagicMock()
+        settings.x_enabled = True
+        settings.github_token = None
+
+        x_publisher = MagicMock()
+        x_publisher.publish_thread = AsyncMock(return_value=["t2", "t3"])
+
+        service = PatchNotesService(
+            session_factory=session_factory,
+            telegram_channel=MagicMock(),
+            settings=settings,
+            x_publisher=x_publisher,
+        )
+
+        analysis_en = (
+            "🎯 <b>Key Highlights:</b>\n"
+            "• <b>Mirage:</b> Fixed pixel gap and bullet penetration on Bombsite A.\n"
+            "• <b>Inferno:</b> Adjusted visibility and added grenade clips underneath manhole cover.\n\n"
+            "📰 <b>From Valve's Blog:</b>\n"
+            "• <b>Season Five Premier:</b> Ends January 11th, 25 wins required for the coin."
+        )
+
+        with (
+            patch(
+                "app.repositories.update_repository.UpdateRepository.get_x_thread_info",
+                AsyncMock(return_value={"status": "partial", "tweet_ids": ["t1"], "last_tweet_id": "t1"}),
+            ),
+            patch(
+                "app.repositories.update_repository.UpdateRepository.has_x_post_for_build",
+                AsyncMock(return_value=False),
+            ),
+            patch(
+                "app.repositories.update_repository.UpdateRepository.append_timeline_event",
+                AsyncMock(),
+            ) as mock_append,
+        ):
+            mock_session.commit = AsyncMock()
+            await service._publish_to_x_if_needed(
+                event=self.event,
+                en_text=analysis_en,
+                patch_version="1.42.0.2",
+            )
+
+        x_publisher.publish_thread.assert_awaited_once()
+        sent_tweets = x_publisher.publish_thread.await_args.args[0]
+        self.assertGreaterEqual(len(sent_tweets), 1)
+        self.assertEqual(x_publisher.publish_thread.await_args.kwargs["reply_to_tweet_id"], "t1")
+        self.assertIsNone(x_publisher.publish_thread.await_args.kwargs["banner_path"])
+        mock_append.assert_awaited_once()
+        saved_meta = mock_append.await_args.kwargs["metadata"]
+        self.assertEqual(saved_meta["tweet_ids"][0], "t1")
+        self.assertIn("t2", saved_meta["tweet_ids"])
+        self.assertIn("t3", saved_meta["tweet_ids"])
+
 
 if __name__ == "__main__":
     unittest.main()

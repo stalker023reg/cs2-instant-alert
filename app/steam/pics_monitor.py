@@ -61,6 +61,7 @@ class PICSMonitor(SteamMonitor):
             or (time.monotonic() - last_fetch) >= _FULL_REFRESH_INTERVAL_SECONDS
         )
 
+        pending_global_cn: int | None = None
         if not needs_full_fetch and hasattr(self.client, "get_changes_since"):
             try:
                 changes = await self.client.get_changes_since(last_cn)
@@ -73,6 +74,8 @@ class PICSMonitor(SteamMonitor):
                     if current_cn > last_cn:
                         self._last_change_number[app_id] = current_cn
                     return cached.model_copy(update={"checked_at": datetime.now(UTC)})
+                if current_cn > last_cn:
+                    pending_global_cn = current_cn
 
         try:
             info = await self.client.get_product_info(apps=[app_id])
@@ -176,11 +179,13 @@ class PICSMonitor(SteamMonitor):
                 )
 
         self._last_data[app_id] = result
-        if change_number is not None:
-            self._last_change_number[app_id] = max(
-                int(change_number),
-                self._last_change_number.get(app_id, 0),
-            )
+        next_cn = max(
+            int(change_number) if change_number is not None else 0,
+            pending_global_cn or 0,
+            self._last_change_number.get(app_id, 0),
+        )
+        if next_cn > 0:
+            self._last_change_number[app_id] = next_cn
         self._last_full_fetch_at[app_id] = time.monotonic()
 
         return result

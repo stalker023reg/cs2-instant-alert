@@ -496,19 +496,30 @@ class PatchNotesService:
 
             banner_path = Path(__file__).resolve().parent.parent / "static" / "banner.jpg"
 
-            # Format as single comprehensive post for X Premium
-            single_post = XThreadFormatter.format_single_post(
+            # Format as multi-tweet thread (standard non-Premium X 280-char limit)
+            thread = XThreadFormatter.format_thread(
                 event=event,
                 analysis_en=en_text,
                 patch_version=patch_version,
             )
-            thread = [single_post]
+
+            existing_ids: list[str] = []
+            reply_to_id: str | None = None
+            tweets_to_send = thread
+            if x_info and x_info.get("status") == "partial":
+                existing_ids = list(x_info.get("tweet_ids") or [])
+                reply_to_id = x_info.get("last_tweet_id")
+                if reply_to_id and len(existing_ids) < len(thread):
+                    tweets_to_send = thread[len(existing_ids):]
+                else:
+                    return
 
             new_tweet_ids = await self.x_publisher.publish_thread(
-                thread,
-                banner_path=banner_path,
+                tweets_to_send,
+                banner_path=banner_path if not reply_to_id else None,
+                reply_to_tweet_id=reply_to_id,
             )
-            all_posted_ids = new_tweet_ids
+            all_posted_ids = existing_ids + new_tweet_ids
 
             if all_posted_ids:
                 is_full = len(all_posted_ids) >= len(thread)
